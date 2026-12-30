@@ -67,8 +67,12 @@ stealthsecret scan --staged
 export GITHUB_TOKEN="your_token"
 stealthsecret scan --github --format json -o github-findings.json
 
-# Scan authorized JS URLs (TLS verification ON by default)
+# Scan authorized JS/HTTP URLs (strict HTTP 200 only: skips redirects, 404/405/non-200, media & duplicate response bodies)
 stealthsecret scan --url https://app.example.com/assets/main.js
+
+# Scan a file of URLs concurrently (or pipe from stdin with `--url-file -`)
+stealthsecret scan --url-file js_urls.txt --url-concurrency 16
+cat js_urls.txt | stealthsecret scan --url-file - --format json -o findings.json
 
 # Scan a Burp Suite XML export
 stealthsecret scan --burp ./burp-export.xml --format sarif -o findings.sarif

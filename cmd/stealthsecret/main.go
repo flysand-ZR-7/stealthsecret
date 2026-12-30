@@ -39,11 +39,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := runWithStdin(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	os.Exit(code)
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return runWithStdin(ctx, args, strings.NewReader(""), stdout, stderr)
+}
+
+func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printUsage(stderr)
 		return 2
@@ -62,10 +66,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "bench":
 		return runBenchCmd(ctx, args[1:], stdout, stderr)
 	case "scan":
-		return runScanCmd(ctx, args[1:], stdout, stderr)
+		return runScanCmd(ctx, args[1:], stdin, stdout, stderr)
 	default:
 		// Treat unknown first token (flag or path) as implicit `scan`.
-		return runScanCmd(ctx, args, stdout, stderr)
+		return runScanCmd(ctx, args, stdin, stdout, stderr)
 	}
 }
 
@@ -150,11 +154,12 @@ func runBenchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	return 0
 }
 
-func runScanCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func runScanCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	boolFlags := map[string]bool{
 		"git": true, "staged": true, "github": true,
 		"pii": true, "include-binaries": true, "no-base64": true,
 		"verify": true, "include-info": true, "insecure": true,
+		"follow-redirects": true,
 		"h": true, "help": true,
 	}
 	reordered := reorderFlags(args, boolFlags)
@@ -171,6 +176,8 @@ func runScanCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		burpFile        string
 		headers         multiStringFlag
 		insecureTLS     bool
+		followRedirects bool
+		urlConcurrency  int
 		httpTimeout     time.Duration
 		includePII      bool
 		includeBinaries bool
@@ -191,11 +198,13 @@ func runScanCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fs.BoolVar(&scanGit, "git", false, "Scan full git history (all branches and deleted files via git log -p --all)")
 	fs.BoolVar(&scanStaged, "staged", false, "Scan staged git changes (git diff --cached, for pre-commit)")
 	fs.BoolVar(&scanGitHub, "github", false, "Scan all accessible repositories via GitHub API using GITHUB_TOKEN")
-	fs.Var(&urls, "url", "Authorized JS/HTTP URL to scan (repeatable or comma-separated)")
-	fs.StringVar(&urlFile, "url-file", "", "File containing authorized URLs to scan (one per line)")
+	fs.Var(&urls, "url", "Authorized JS/HTTP URL to scan (repeatable or comma-separated; HTTP 200 only)")
+	fs.StringVar(&urlFile, "url-file", "", "File of authorized URLs to scan (one per line, or '-' for stdin; HTTP 200 only)")
 	fs.StringVar(&burpFile, "burp", "", "Burp Suite XML export file to scan")
 	fs.Var(&headers, "H", "Custom HTTP header for --url (repeatable, 'Name: Value')")
 	fs.BoolVar(&insecureTLS, "insecure", false, "Skip TLS certificate verification for --url (TLS verify is ON by default)")
+	fs.BoolVar(&followRedirects, "follow-redirects", false, "Follow HTTP 3xx redirects when fetching URLs (OFF by default; 200 only)")
+	fs.IntVar(&urlConcurrency, "url-concurrency", 12, "Concurrent HTTP fetchers for --url / --url-file")
 	fs.DurationVar(&httpTimeout, "timeout", 20*time.Second, "HTTP timeout for URL fetching")
 	fs.BoolVar(&includePII, "pii", false, "Enable db/pii-stable.yml (144 PII rules, reported as info)")
 	fs.BoolVar(&includeBinaries, "include-binaries", false, "Scan binary files instead of skipping them")
@@ -230,15 +239,15 @@ func runScanCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return 2
 	}
 
-	// Collect URL inputs.
-	targetURLs, err := collectURLs(urls, urlFile)
+	// Collect URL inputs (supports --url-file - for stdin piping).
+	targetURLs, err := collectURLs(urls, urlFile, stdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
 
 	paths := fs.Args()
-	hasExplicitSource := scanGit || scanStaged || scanGitHub || len(targetURLs) > 0 || burpFile != ""
+	hasExplicitSource := scanGit || scanStaged || scanGitHub || len(urls) > 0 || urlFile != "" || burpFile != ""
 	if !hasExplicitSource && len(paths) == 0 {
 		paths = []string{"."}
 	}
@@ -331,13 +340,17 @@ func runScanCmd(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			recordErr(err)
 		}
 
-		// Authorized JS/HTTP URLs (TLS verify ON by default).
+		// Authorized JS/HTTP URLs (strict HTTP 200 only, no redirects, SHA-256 body dedup, TLS verify ON).
 		if len(targetURLs) > 0 {
-			recordErr(sources.FetchURLs(ctx, targetURLs, sources.URLOptions{
+			stats, err := sources.FetchURLs(ctx, targetURLs, sources.URLOptions{
 				Timeout:            httpTimeout,
+				Concurrency:        urlConcurrency,
 				Headers:            headers,
 				InsecureSkipVerify: insecureTLS,
-			}, targets))
+				FollowRedirects:    followRedirects,
+			}, targets)
+			fmt.Fprintln(stderr, stats.String())
+			recordErr(err)
 		}
 
 		// Burp Suite XML export.
@@ -447,7 +460,7 @@ func parseFormat(s string) (report.Format, error) {
 	}
 }
 
-func collectURLs(flagVals []string, filePath string) ([]string, error) {
+func collectURLs(flagVals []string, filePath string, stdin io.Reader) ([]string, error) {
 	var out []string
 	seen := make(map[string]bool)
 	add := func(u string) {
@@ -464,12 +477,19 @@ func collectURLs(flagVals []string, filePath string) ([]string, error) {
 		}
 	}
 	if filePath != "" {
-		f, err := os.Open(filePath)
-		if err != nil {
-			return nil, fmt.Errorf("open --url-file: %w", err)
+		var r io.Reader
+		if filePath == "-" {
+			r = stdin
+		} else {
+			f, err := os.Open(filePath)
+			if err != nil {
+				return nil, fmt.Errorf("open --url-file: %w", err)
+			}
+			defer f.Close()
+			r = f
 		}
-		defer f.Close()
-		sc := bufio.NewScanner(f)
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
 		for sc.Scan() {
 			add(sc.Text())
 		}
@@ -541,8 +561,10 @@ Scan Inputs:
   --git                   Scan full git history across all branches & deleted files
   --staged                Scan staged git changes (git diff --cached, pre-commit)
   --github                Scan all repositories via GitHub API (uses GITHUB_TOKEN)
-  --url <url>             Authorized JS/HTTP URL to scan (repeatable or comma-separated)
-  --url-file <path>       File of authorized URLs (one per line)
+  --url <url>             Authorized JS/HTTP URL to scan (HTTP 200 only; no redirects; body-deduped)
+  --url-file <path>       File of authorized URLs (one per line, or '-' for stdin; HTTP 200 only)
+  --url-concurrency <n>   Concurrent HTTP fetchers for --url / --url-file (default: 12)
+  --follow-redirects      Follow HTTP 3xx redirects (OFF by default; 3xx responses skipped)
   --burp <export.xml>     Scan Burp Suite XML export (requests & responses)
   -H <Name: Value>        Custom HTTP header for --url (repeatable)
   --insecure              Disable TLS cert verification for --url (default: verify ON)

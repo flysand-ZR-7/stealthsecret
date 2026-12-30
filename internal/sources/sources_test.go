@@ -175,10 +175,14 @@ func TestFetchURLAndBurpXML(t *testing.T) {
 	defer srv.Close()
 
 	ch := make(chan engine.Target, 4)
-	if err := FetchURLs(context.Background(), []string{srv.URL + "/bundle.js"}, URLOptions{}, ch); err != nil {
+	stats, err := FetchURLs(context.Background(), []string{srv.URL + "/bundle.js"}, URLOptions{}, ch)
+	if err != nil {
 		t.Fatalf("FetchURLs: %v", err)
 	}
 	close(ch)
+	if stats.Scanned200 != 1 {
+		t.Fatalf("expected Scanned200=1, got %+v", stats)
+	}
 	t1 := <-ch
 	if !strings.Contains(string(t1.Data), tok) {
 		t.Fatalf("FetchURLs did not return expected JS body")
@@ -203,5 +207,78 @@ func TestFetchURLAndBurpXML(t *testing.T) {
 	}
 	if !gotReq {
 		t.Fatalf("expected Burp XML decoded request containing synthetic secret")
+	}
+}
+
+func TestFetchURLsStrict200NoRedirectAndBodyDedup(t *testing.T) {
+	uniqueBody := "const app = '" + synth("gh", "p_", "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2") + "';"
+	redirectSecret := "const redir = '" + synth("gh", "o_", "Zy9Xw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe9Dc8") + "';"
+	errorSecret := "const errPage = '" + synth("np", "m_", "Qa1Ws2Ed3Rf4Tg5Yh6Uj7Ik8Ol9Pz0Mx1Nc2") + "';"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok-1.js", "/ok-duplicate.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, uniqueBody)
+		case "/redir-301":
+			http.Redirect(w, r, "/redir-target", http.StatusMovedPermanently)
+		case "/redir-302":
+			http.Redirect(w, r, "/redir-target", http.StatusFound)
+		case "/redir-target":
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, redirectSecret)
+		case "/not-found":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, errorSecret)
+		case "/method-not-allowed":
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			fmt.Fprint(w, errorSecret)
+		case "/logo.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, "PNGDATA")
+		case "/empty":
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, "   \n\t  ")
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+
+	urls := []string{
+		srv.URL + "/ok-1.js",
+		srv.URL + "/ok-duplicate.js", // identical 200 body -> deduped
+		srv.URL + "/redir-301",       // 301 redirect -> skipped
+		srv.URL + "/redir-302",       // 302 redirect -> skipped
+		srv.URL + "/not-found",       // 404 -> skipped
+		srv.URL + "/method-not-allowed", // 405 -> skipped
+		srv.URL + "/logo.png",        // image/png -> skipped
+		srv.URL + "/empty",           // empty 200 -> skipped
+		"not-a-valid-url",            // invalid -> counted as error without aborting
+	}
+
+	ch := make(chan engine.Target, 16)
+	stats, err := FetchURLs(context.Background(), urls, URLOptions{Concurrency: 4}, ch)
+	close(ch)
+	if err != nil {
+		t.Fatalf("FetchURLs returned unexpected error: %v", err)
+	}
+
+	var emitted []engine.Target
+	for tgt := range ch {
+		emitted = append(emitted, tgt)
+	}
+
+	if len(emitted) != 1 {
+		t.Fatalf("expected exactly 1 unique 200 target emitted, got %d (stats=%s)", len(emitted), stats.String())
+	}
+	if string(emitted[0].Data) != uniqueBody {
+		t.Errorf("emitted unexpected body: %q", string(emitted[0].Data))
+	}
+	if stats.Scanned200 != 1 || stats.SkippedDuplicate != 1 || stats.SkippedRedirect != 2 ||
+		stats.SkippedNon200 != 2 || stats.SkippedMedia != 1 || stats.SkippedEmpty != 1 || stats.Errors != 1 {
+		t.Errorf("unexpected URLStats: %s", stats.String())
 	}
 }

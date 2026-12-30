@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,5 +111,66 @@ func TestCLIBenchAccuracyTargets(t *testing.T) {
 	}
 	if sum.Section3Recall < 0.95 {
 		t.Errorf("section 3 recall %.2f%% below 95%% target (FN cases: %v)", sum.Section3Recall*100, sum.FalseNegativeCases)
+	}
+}
+
+func TestCLIURLFileStdinStrict200AndDedup(t *testing.T) {
+	realTok := strings.Join([]string{"gh", "p_", "M4nB5vC6xZ7lK8jH9gF0dS1aP2oI3uY4tR5e"}, "")
+	ignoredTok := strings.Join([]string{"np", "m_", "Q1wE2rT3yU4iO5pA6sD7fG8hJ9kL0zX1cV2b"}, "")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app.js", "/app-copy.js":
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprintf(w, "const token = %q;\n", realTok)
+		case "/redirect":
+			http.Redirect(w, r, "/hidden", http.StatusFound)
+		case "/hidden":
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprintf(w, "const secret = %q;\n", ignoredTok)
+		case "/missing":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprintf(w, "const secret = %q;\n", ignoredTok)
+		case "/badmethod":
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			fmt.Fprintf(w, "const secret = %q;\n", ignoredTok)
+		}
+	}))
+	defer srv.Close()
+
+	stdinList := strings.Join([]string{
+		"# comment line",
+		srv.URL + "/app.js",
+		srv.URL + "/app-copy.js",
+		srv.URL + "/redirect",
+		srv.URL + "/missing",
+		srv.URL + "/badmethod",
+	}, "\n") + "\n"
+
+	var stdout, stderr bytes.Buffer
+	code := runWithStdin(context.Background(), []string{
+		"scan", "--url-file", "-", "--format", "json",
+	}, strings.NewReader(stdinList), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("expected exit code 1 for 200 secret finding, got %d (stderr=%s)", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), realTok) || strings.Contains(stdout.String(), ignoredTok) {
+		t.Fatal("raw secret leaked in JSON output!")
+	}
+
+	var rep struct {
+		Count    int `json:"count"`
+		Findings []struct {
+			Rule string `json:"rule"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		t.Fatalf("decode JSON output: %v\n%s", err, stdout.String())
+	}
+	if rep.Count != 1 || rep.Findings[0].Rule != "github_token" {
+		t.Fatalf("expected exactly 1 deduplicated HTTP 200 finding (github_token), got count=%d findings=%+v", rep.Count, rep.Findings)
+	}
+	if !strings.Contains(stderr.String(), "scanned_200=1 skipped_redirect=1 skipped_non200=2 skipped_duplicate=1") {
+		t.Errorf("unexpected URL stats summary on stderr: %s", stderr.String())
 	}
 }
