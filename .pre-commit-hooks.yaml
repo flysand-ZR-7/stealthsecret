@@ -1,0 +1,7 @@
+- id: stealthsecret
+  name: stealthsecret (staged secret scan)
+  description: Scan staged git changes for leaked credentials before commit.
+  entry: stealthsecret scan --staged
+  language: system
+  pass_filenames: false
+  stages: [pre-commit]

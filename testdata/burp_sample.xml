@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<items burpVersion="2025.1" exportTime="Tue Dec 30 00:00:00 UTC 2026">
+  <item>
+    <time>Tue Dec 30 00:00:00 UTC 2026</time>
+    <url>https://app.example.test/static/config.js</url>
+    <host ip="192.0.2.10">app.example.test</host>
+    <port>443</port>
+    <protocol>https</protocol>
+    <method>GET</method>
+    <path>/static/config.js</path>
+    <request base64="false">GET /static/config.js HTTP/1.1
+Host: app.example.test
+User-Agent: Mozilla/5.0
+
+</request>
+    <status>200</status>
+    <response base64="false">HTTP/1.1 200 OK
+Content-Type: application/javascript
+
+window.__APP_CONFIG__ = {
+  environment: "staging",
+  stripePublishableKey: "pk_test_examplepublickeyplaceholder0000",
+  apiEndpoint: "https://api.example.test/v1"
+};
+</response>
+  </item>
+</items>

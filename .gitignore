@@ -1,0 +1,12 @@
+# Binaries
+stealthsecret
+stealthsecret.exe
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Local reports / baselines
+*.sarif
+*.sarif.json
+baseline.json

@@ -1,0 +1,68 @@
+name: 'stealthsecret Secret Scanner'
+description: 'High-accuracy Go secret scanner with Aho-Corasick prefiltering, confidence scoring, and SARIF output.'
+branding:
+  icon: 'shield'
+  color: 'red'
+
+inputs:
+  path:
+    description: 'Local directory or file to scan'
+    required: false
+    default: '.'
+  git-history:
+    description: 'Scan full git history across all branches and deleted files (true/false)'
+    required: false
+    default: 'false'
+  min-score:
+    description: 'Minimum score (0-100) to fail the check'
+    required: false
+    default: '50'
+  format:
+    description: 'Report format: table, json, or sarif'
+    required: false
+    default: 'table'
+  output:
+    description: 'Optional output file path (e.g. stealthsecret.sarif)'
+    required: false
+    default: ''
+  baseline:
+    description: 'Optional baseline JSON file path'
+    required: false
+    default: ''
+  pii:
+    description: 'Enable db/pii-stable.yml rules as info findings (true/false)'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.22'
+        cache: false
+
+    - name: Build stealthsecret
+      shell: bash
+      run: |
+        cd "${{ github.action_path }}"
+        CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${RUNNER_TEMP}/stealthsecret" ./cmd/stealthsecret
+
+    - name: Run stealthsecret
+      shell: bash
+      run: |
+        ARGS=("scan" "${{ inputs.path }}" "--min-score" "${{ inputs.min-score }}" "--format" "${{ inputs.format }}")
+        if [ "${{ inputs.git-history }}" = "true" ]; then
+          ARGS+=("--git")
+        fi
+        if [ "${{ inputs.pii }}" = "true" ]; then
+          ARGS+=("--pii" "--include-info")
+        fi
+        if [ -n "${{ inputs.output }}" ]; then
+          ARGS+=("--output" "${{ inputs.output }}")
+        fi
+        if [ -n "${{ inputs.baseline }}" ]; then
+          ARGS+=("--baseline" "${{ inputs.baseline }}")
+        fi
+        "${RUNNER_TEMP}/stealthsecret" "${ARGS[@]}"
