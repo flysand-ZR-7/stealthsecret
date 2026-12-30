@@ -246,6 +246,16 @@ func (s *Scorer) ScoreOne(m engine.RawMatch) Finding {
 		reasons = append(reasons, "-no-literal-secret-value(50)")
 	}
 
+	// Bare "BEGIN PRIVATE KEY" prose/code mention without a full PEM header delimiter.
+	if strings.HasPrefix(m.FullMatch, "BEGIN ") && !strings.Contains(m.LineText, "-----BEGIN ") {
+		score -= 45
+		reasons = append(reasons, "-bare-pem-mention(45)")
+	}
+	if m.RuleName == "Generic - 1701" && !(strings.Contains(m.LineText, "-----BEGIN ") && strings.Contains(m.LineText, "KEY-----")) {
+		score -= 45
+		reasons = append(reasons, "-incomplete-pem-header(45)")
+	}
+
 	// Placeholder check on both secret value and full match / line assignment.
 	isPlaceholder := hasPlaceholder(secretVal, m.FullMatch, m.LineText)
 	if isPlaceholder {
@@ -608,17 +618,9 @@ func inspectKeyOnlyAssignment(m engine.RawMatch) (isKeyOnly bool, rhsVal string,
 	endsAssign := strings.HasSuffix(full, "=") || strings.HasSuffix(full, ":")
 	if !endsAssign {
 		// Only treat a bare identifier as a key-name-only rule when it looks like
-		// a snake_case / env-var identifier (not a mixed-case random token) AND
-		// does not already sit on the right-hand side of '=' or ':'.
+		// a pure alphabetic snake_case / UPPER_SNAKE identifier (like `algolia_api_key`
+		// or `aws_secret_access_key`) — never a mixed-case or digit-bearing secret token.
 		if !isKeyNameIdentifier(full) {
-			return false, "", false
-		}
-		idx := strings.Index(m.LineText, m.FullMatch)
-		if idx < 0 {
-			return false, "", false
-		}
-		before := m.LineText[:idx]
-		if strings.ContainsAny(before, "=:") {
 			return false, "", false
 		}
 	}
@@ -668,9 +670,9 @@ func inspectKeyOnlyAssignment(m engine.RawMatch) (isKeyOnly bool, rhsVal string,
 	return true, val, false
 }
 
-// isKeyNameIdentifier matches snake_case / UPPER_SNAKE variable-name patterns
-// (like `db_password` or `aws_access_key_id`) while excluding random mixed-case
-// alphanumeric tokens.
+// isKeyNameIdentifier matches pure-letter snake_case / UPPER_SNAKE variable-name
+// patterns (like `db_password`, `algolia_api_key`, `aws_secret_access_key`, `azure_tenant`)
+// while excluding random tokens containing mixed case or digits.
 func isKeyNameIdentifier(s string) bool {
 	if len(s) < 3 || len(s) > 64 {
 		return false
@@ -683,8 +685,7 @@ func isKeyNameIdentifier(s string) bool {
 			hasLower = true
 		case c >= 'A' && c <= 'Z':
 			hasUpper = true
-		case c >= '0' && c <= '9':
-		case c == '_' || c == '-':
+		case c == '_':
 			hasSep = true
 		default:
 			return false

@@ -454,6 +454,11 @@ func buildLabelledCorpus() []corpusSample {
 		{Name: "neg_normal_go_code", File: "internal/http/server.go", Content: "func Handle(w http.ResponseWriter, r *http.Request) {\n\tauth := r.Header.Get(\"Authorization\")\n\tdbPass := os.Getenv(\"DB_PASSWORD\")\n\tclientSecret := cfg.ClientSecret\n\t_, _, _ = auth, dbPass, clientSecret\n}\n"},
 		{Name: "neg_normal_js_code", File: "web/app.js", Content: "const apiBase = 'https://api.example.org/v2';\nconst bearerHeader = req.headers['authorization'];\nconst passwordField = document.querySelector('#password');\n"},
 		{Name: "neg_normal_python_code", File: "app/db.py", Content: "import os\ndb_password = os.environ.get('DB_PASSWORD', '')\nstripe_enabled = True\n"},
+		{Name: "neg_key_name_code_refs", File: "internal/config/loader.go", Content: "const (\n\tkeyAlgolia = \"algolia_api_key\"\n\tkeyAzure = \"azure_tenant\"\n\tkeyAWS = \"aws_access_key_id\"\n)\n"},
+		{Name: "neg_bare_pem_mention", File: "internal/crypto/pem.go", Content: "// Check whether input starts with BEGIN PRIVATE KEY header\nif strings.Contains(hdr, \"BEGIN PRIVATE KEY\") { return true }\n"},
+		{Name: "neg_base64_non_secret_json", File: "web/state.js", Content: "const initState = \"" + base64.StdEncoding.EncodeToString([]byte(`{"theme":"dark","locale":"en-US","featureFlags":["v2","search"]}`)) + "\";\n"},
+		{Name: "neg_minified_js_hashes", File: "dist/app.min.js", Content: "(()=>{const e={chunk:\"a7f3c9d2e1b8475690f1a2b3c4d5e6f7\",integrity:\"sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC\"};console.log(e)})();\n"},
+		{Name: "neg_uuid_and_git_sha", File: "deploy/release.json", Content: "{\"release_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"commit\":\"e610f0b3a1c2d4e5f60718293a4b5c6d7e8f9a0b\"}\n"},
 	}
 }
 
