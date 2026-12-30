@@ -6,7 +6,8 @@
 *.out
 coverage.txt
 
-# Local reports / baselines
+# Local reports / baselines / generated fake demo files
 *.sarif
 *.sarif.json
 baseline.json
+/demo/

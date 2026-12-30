@@ -65,6 +65,8 @@ func runWithStdin(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		return runCompileReportCmd(args[1:], stdout, stderr)
 	case "bench":
 		return runBenchCmd(ctx, args[1:], stdout, stderr)
+	case "demo":
+		return runDemoCmd(args[1:], stdout, stderr)
 	case "scan":
 		return runScanCmd(ctx, args[1:], stdin, stdout, stderr)
 	default:
@@ -554,6 +556,7 @@ Usage:
   stealthsecret scan [flags] [path...]
   stealthsecret compile-report [--pii] [--json]
   stealthsecret bench [--min-score 50] [--perf-100mb] [--json]
+  stealthsecret demo [--write fake_secrets.txt]
   stealthsecret version
 
 Scan Inputs:

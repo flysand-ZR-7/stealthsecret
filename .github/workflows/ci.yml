@@ -44,3 +44,18 @@ jobs:
 
       - name: Self-scan repository (must be clean)
         run: ./stealthsecret scan . --min-score 50
+
+      - name: Demo synthetic fake-secrets scan (must exit 1 with redacted output)
+        run: |
+          ./stealthsecret demo --write /tmp/fake_secrets_demo.env
+          echo "=== DEMO FILE PREVIEW ==="
+          cat /tmp/fake_secrets_demo.env
+          echo "=== TABLE OUTPUT (--include-info) ==="
+          set +e
+          ./stealthsecret scan /tmp/fake_secrets_demo.env --min-score 50 --include-info
+          CODE=$?
+          set -e
+          echo "EXIT_CODE=$CODE"
+          test "$CODE" -eq 1
+          echo "=== JSON OUTPUT (first 60 lines) ==="
+          ./stealthsecret scan /tmp/fake_secrets_demo.env --min-score 50 --format json | head -n 60 || true
