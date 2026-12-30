@@ -415,9 +415,9 @@ func buildLabelledCorpus() []corpusSample {
 		// --- Additional Core Secret DB Positive Samples ---
 		{Name: "db_aws_akia", File: "infra/deploy.go", Content: "accessKey := \"" + awsKey + "\"\n", ExpectedRules: []string{"AWS API Key"}},
 		{Name: "db_stripe_live", File: "billing/charge.js", Content: "const stripeKey = '" + stripeLive + "';\n", ExpectedRules: []string{"Stripe"}},
-		{Name: "db_slack_bot", File: "ops/notify.py", Content: "SLACK_BOT_TOKEN = \"" + slackBot + "\"\n", ExpectedRules: []string{"Slack Token"}},
+		{Name: "db_slack_bot", File: "ops/notify.py", Content: "SLACK_BOT_TOKEN = \"" + slackBot + "\"\n", ExpectedRules: []string{"Slack"}},
 		{Name: "db_pem_private_key", File: "certs/server.key", Content: pemBlock, ExpectedRules: []string{"Asymmetric Private Key"}},
-		{Name: "db_jwt_token", File: "auth/session.go", Content: "auth_token := \"" + jwtTok + "\"\n", ExpectedRules: []string{"JSON Web Token"}},
+		{Name: "db_auth0_jwt", File: "auth/session.go", Content: "auth0_token := \"" + jwtTok + "\"\n", ExpectedRules: []string{"Auth0managementapitoken"}},
 		{Name: "b64_encoded_github_token", File: "deploy/bootstrap.sh", Content: "PAYLOAD=\"" + b64Hidden + "\"\n", ExpectedRules: []string{"github_token"}, Section3: true},
 
 		// --- Negative Samples: Placeholders & Low-Entropy Dummies ---

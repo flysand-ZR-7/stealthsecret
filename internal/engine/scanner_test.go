@@ -65,7 +65,7 @@ func TestOverlappingChunkBoundaryAndMultilineKey(t *testing.T) {
 
 	// Place a synthetic token and a multiline PEM key straddling the 64 KB chunk boundary.
 	var buf bytes.Buffer
-	pad := bytes.Repeat([]byte("// padding line for chunk boundary test 0123456789\n"), 1280) // ~65 KB
+	pad := bytes.Repeat([]byte("// padding line for chunk boundary test 0123456789\n"), 1300) // >65 KB
 	buf.Write(pad[:DefaultChunkSize-12])
 	tok := synth("gh", "p_", "Zx9Cv8Bn7Mm6Lk5Jh4Gf3Ds2Ap1Oq0Wr9Et8")
 	buf.WriteString(tok)

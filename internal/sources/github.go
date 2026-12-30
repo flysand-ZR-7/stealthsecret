@@ -216,27 +216,35 @@ func computeRateLimitWait(h http.Header, fallback time.Duration) time.Duration {
 	return fallback
 }
 
+// parseNextLink extracts the rel="next" URI from an RFC 8288 Link header
+// without splitting on commas inside angle-bracketed URLs (e.g. affiliation=owner,collaborator).
 func parseNextLink(linkHdr string) string {
-	if linkHdr == "" {
-		return ""
-	}
-	for _, part := range strings.Split(linkHdr, ",") {
-		segs := strings.Split(strings.TrimSpace(part), ";")
-		if len(segs) < 2 {
-			continue
+	s := linkHdr
+	for len(s) > 0 {
+		lt := strings.IndexByte(s, '<')
+		if lt < 0 {
+			return ""
 		}
-		isNext := false
-		for _, s := range segs[1:] {
-			if strings.TrimSpace(s) == `rel="next"` {
-				isNext = true
-				break
+		s = s[lt+1:]
+		gt := strings.IndexByte(s, '>')
+		if gt < 0 {
+			return ""
+		}
+		uri := strings.TrimSpace(s[:gt])
+		s = s[gt+1:]
+
+		// Parameters for this link run until the next comma or end of header.
+		params := s
+		if comma := strings.IndexByte(s, ','); comma >= 0 {
+			params = s[:comma]
+			s = s[comma+1:]
+		} else {
+			s = ""
+		}
+		for _, p := range strings.Split(params, ";") {
+			if strings.TrimSpace(p) == `rel="next"` {
+				return uri
 			}
-		}
-		if isNext {
-			u := strings.TrimSpace(segs[0])
-			u = strings.TrimPrefix(u, "<")
-			u = strings.TrimSuffix(u, ">")
-			return u
 		}
 	}
 	return ""

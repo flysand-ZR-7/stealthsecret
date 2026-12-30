@@ -594,14 +594,33 @@ func isLuhnValid(s string) bool {
 // or assignment prefix (like `db_password=` or `algolia_api_key`) and inspects
 // the RHS on the same line to distinguish real leaked literals from code/env refs.
 func inspectKeyOnlyAssignment(m engine.RawMatch) (isKeyOnly bool, rhsVal string, rhsEmptyOrCode bool) {
+	if m.RuleSource == rules.SourceExtra {
+		return false, "", false
+	}
 	full := strings.TrimSpace(m.FullMatch)
 	if full == "" {
 		return false, "", false
 	}
-	endsAssign := strings.HasSuffix(full, "=") || strings.HasSuffix(full, ":")
-	bareIdent := isBareIdentifier(full)
-	if !endsAssign && !bareIdent {
+	if matchedDistinctivePrefix(full) != "" {
 		return false, "", false
+	}
+
+	endsAssign := strings.HasSuffix(full, "=") || strings.HasSuffix(full, ":")
+	if !endsAssign {
+		// Only treat a bare identifier as a key-name-only rule when it looks like
+		// a snake_case / env-var identifier (not a mixed-case random token) AND
+		// does not already sit on the right-hand side of '=' or ':'.
+		if !isKeyNameIdentifier(full) {
+			return false, "", false
+		}
+		idx := strings.Index(m.LineText, m.FullMatch)
+		if idx < 0 {
+			return false, "", false
+		}
+		before := m.LineText[:idx]
+		if strings.ContainsAny(before, "=:") {
+			return false, "", false
+		}
 	}
 
 	idx := strings.Index(m.LineText, m.FullMatch)
@@ -609,7 +628,7 @@ func inspectKeyOnlyAssignment(m engine.RawMatch) (isKeyOnly bool, rhsVal string,
 		return true, "", true
 	}
 	after := m.LineText[idx+len(m.FullMatch):]
-	if bareIdent {
+	if !endsAssign {
 		// Require an assignment delimiter (= or :) shortly after bare identifier.
 		trimmed := strings.TrimLeft(after, " \t\"'")
 		if !strings.HasPrefix(trimmed, "=") && !strings.HasPrefix(trimmed, ":") {
@@ -649,15 +668,34 @@ func inspectKeyOnlyAssignment(m engine.RawMatch) (isKeyOnly bool, rhsVal string,
 	return true, val, false
 }
 
-func isBareIdentifier(s string) bool {
-	if len(s) < 3 {
+// isKeyNameIdentifier matches snake_case / UPPER_SNAKE variable-name patterns
+// (like `db_password` or `aws_access_key_id`) while excluding random mixed-case
+// alphanumeric tokens.
+func isKeyNameIdentifier(s string) bool {
+	if len(s) < 3 || len(s) > 64 {
 		return false
 	}
+	hasUpper, hasLower, hasSep := false, false, false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+		switch {
+		case c >= 'a' && c <= 'z':
+			hasLower = true
+		case c >= 'A' && c <= 'Z':
+			hasUpper = true
+		case c >= '0' && c <= '9':
+		case c == '_' || c == '-':
+			hasSep = true
+		default:
 			return false
 		}
+	}
+	if !hasSep {
+		return false
+	}
+	// Mixed upper + lower characters indicate a random credential token, not a key name.
+	if hasUpper && hasLower {
+		return false
 	}
 	return true
 }
