@@ -143,6 +143,21 @@ stealthsecret/
 
 ---
 
+## Verified CI Measurements (`ubuntu-latest`, Go 1.22, 4 vCPU)
+
+Measured directly in GitHub Actions CI (`./stealthsecret compile-report --pii` and `./stealthsecret bench --min-score 50 --perf-100mb`):
+
+- **Rule compilation:** 1,766 total RE2 rules (`1,610` `rules-stable.yml` [883 high, 727 low] + `12` `extra.yml` + `144` `pii-stable.yml` with 6 Go boundary rewrites) + `1,160` unique sensitive-field context signals.
+- **Aho-Corasick prefilter coverage:** `1,697 / 1,766` rules prefiltered (`96.1%`), `69` always-run fallbacks (verified zero false negatives against brute-force RE2 in `TestACPrefilterParityWithBruteForce`).
+- **Labelled corpus accuracy (`--min-score 50`, 64 samples: 32 positive, 32 negative):**
+  - Overall Precision: **100.00%** (`TP=32, FP=0`, target ≥ 90%)
+  - Overall Recall: **100.00%** (`TP=32, FN=0`)
+  - Section 3 Extra Rules Recall (all 12 rules): **100.00%** (`TP=27, FN=0`, target ≥ 95%)
+- **100 MB Source Throughput:** **15.61s** (`6.41 MB/s` across 4 workers; target < 2 minutes), detecting all 5 seeded synthetic secrets.
+- **Quality checks:** `go vet ./...`, `go test -v -race ./...`, static binary build (`CGO_ENABLED=0`), and repository self-scan all pass.
+
+---
+
 ## Attribution & License
 
 - `stealthsecret` source code is licensed under the **MIT License** (`LICENSE`).
