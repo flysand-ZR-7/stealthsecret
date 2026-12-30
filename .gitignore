@@ -1,6 +1,6 @@
 # Binaries
-stealthsecret
-stealthsecret.exe
+/stealthsecret
+/stealthsecret.exe
 *.exe
 *.test
 *.out
