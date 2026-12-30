@@ -60,7 +60,7 @@ func ParsePatternsYAML(data []byte, sourceName string) ([]RawPattern, error) {
 				inPatterns = true
 				continue
 			}
-			return fmt.Errorf("%s:%d: expected 'patterns:', got %q", sourceName, i+1, trimmed)
+			return nil, fmt.Errorf("%s:%d: expected 'patterns:', got %q", sourceName, i+1, trimmed)
 		}
 
 		if strings.HasPrefix(trimmed, "- pattern:") {
@@ -74,19 +74,19 @@ func ParsePatternsYAML(data []byte, sourceName string) ([]RawPattern, error) {
 		}
 
 		if !inPatternBlock || cur == nil {
-			return fmt.Errorf("%s:%d: unexpected line outside '- pattern:' block: %q", sourceName, i+1, trimmed)
+			return nil, fmt.Errorf("%s:%d: unexpected line outside '- pattern:' block: %q", sourceName, i+1, trimmed)
 		}
 
 		if fieldIndent < 0 {
 			fieldIndent = indent
 		}
 		if indent != fieldIndent {
-			return fmt.Errorf("%s:%d: unexpected indentation %d (expected %d): %q", sourceName, i+1, indent, fieldIndent, trimmed)
+			return nil, fmt.Errorf("%s:%d: unexpected indentation %d (expected %d): %q", sourceName, i+1, indent, fieldIndent, trimmed)
 		}
 
 		key, rest, ok := strings.Cut(trimmed, ":")
 		if !ok {
-			return fmt.Errorf("%s:%d: expected 'key: value', got %q", sourceName, i+1, trimmed)
+			return nil, fmt.Errorf("%s:%d: expected 'key: value', got %q", sourceName, i+1, trimmed)
 		}
 		key = strings.TrimSpace(key)
 		rest = strings.TrimLeft(rest, " \t")
