@@ -660,8 +660,12 @@ func inspectKeyOnlyAssignment(m engine.RawMatch) (isKeyOnly bool, rhsVal string,
 	case "", "null", "nil", "none", "true", "false", "undefined", "string", "int", "bool", "object", "{}", "[]":
 		return true, "", true
 	}
-	// If unquoted and looks like a function call or variable reference (contains '(' or starts with '$').
+	// If unquoted and looks like a function call or variable reference (contains '(' or starts with '$'),
+	// or looks like a code string-concatenation expression (` + var + `).
 	if sub[1] == "" && (strings.Contains(val, "(") || strings.HasPrefix(val, "$") || strings.Contains(val, "env.")) {
+		return true, "", true
+	}
+	if strings.Contains(val, " + ") || strings.Contains(val, "`") {
 		return true, "", true
 	}
 	if len(val) < 8 {
